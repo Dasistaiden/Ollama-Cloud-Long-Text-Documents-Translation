@@ -1,0 +1,22 @@
+# Config & environment
+pyyaml>=6.0.0          # Read config.yaml
+python-dotenv>=1.0.0   # Load OLLAMA_API_KEY from .env (optional)
+
+#Ollama Cloud
+ollama>=0.3.0
+
+#PDF parser
+pypdf>=4.0.0
+
+# HTTP requests 
+requests>=2.32.0       # Send HTTP POST/GET requests to Ollama Cloud
+
+# Structured data models 
+pydantic>=2.6.0        # Define data models such as Chunk / TranslationResult
+
+# Development helpers 
+rich>=13.9.0           # Pretty terminal logs / debug output
+loguru>=0.7.2          # More convenient logging (or use standard logging)
+
+#Progress bar
+tqdm>=4.66.0

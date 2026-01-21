@@ -1,0 +1,44 @@
+project:
+  name: "ollama_longdoc_trans"
+  output_dir: "outputs"
+
+ollama:
+  base_url: "https://api.ollama.com"    # 之後改成實際 Cloud endpoint
+  api_key_env: "OLLAMA_API_KEY"        # 從環境變數拿 key
+  translate_model: "gpt-oss:120b"          # 翻譯用模型
+  qe_model: "gpt-oss:120b"                 # 品質檢查用模型（可同一個）
+  embedding_model: "nomic-embed-text"  # RAG 用 embedding 模型
+
+ingest:
+  skip_first_pages: 12
+
+translation:
+  src_lang: "en"
+  tgt_lang: "zh-Hant"
+  max_chunks: 3
+  style: "formal"                      # 語氣：formal / neutral / casual
+  preserve_formatting: true            # 是否盡量保留原段落結構
+  use_glossary: true
+  glossary_path: "data/glossary.csv"   # 可先空檔，之後再補
+
+rag:
+  enabled: false                       # MVP 先關閉，跑通流程再開
+  vector_store: "chroma"               # 之後再實作
+  top_k_context: 5
+
+quality:
+  enabled: false                       # MVP 先關閉
+  run_llm_qe: true                     # 開啟時，用 LLM 做品質估計
+  run_rules_check: true                # 開啟時，做數字/日期等規則檢查
+  min_quality_level: "B"               # 低於就標記為需人工 review
+
+storage:
+  backend: "json"                      # MVP 直接寫 JSON 檔即可
+  json_dir: "outputs/json"
+  # 如果未來要 SQLite，可以加：
+  # backend: "sqlite"
+  # sqlite_path: "data/results.db"
+
+logging:
+  level: "INFO"
+  log_file: "logs/pipeline.log"
