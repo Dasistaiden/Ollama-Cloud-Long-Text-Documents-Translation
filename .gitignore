@@ -1,4 +1,12 @@
 # Note
-.env                
-data/              # 忽略整個資料夾
-.venv/             # 忽略虛擬環境
+.env
+
+# Data
+docs/
+outputs/       
+                     
+# Python
+__pycache__/
+*.pyc
+.venv/
+outputs/*.log

@@ -1,53 +1,78 @@
 from pathlib import Path
-from . import utils, ingest, translate
+import json
+from . import utils, ingest, translate, structure
 from tqdm import tqdm
 
 
 def run_pipeline(input_path: str, src_lang: str, tgt_lang: str, config_path: str = "config.yaml"):
+    """Main pipeline: load → structure → translate → save."""
+    
+    # Simplified config loading
     config = utils.load_config(config_path)
-
-    # 讀 ingest 區塊的設定
-    ingest_cfg = config.get("ingest", {})
-    skip_first = ingest_cfg.get("skip_first_pages", 0)
-    max_pages = ingest_cfg.get("max_pages", None)
-
-    # 把 skip_first_pages / max_pages 傳到 ingest
-    text = ingest.load_document_any(
-        input_path,
-        skip_first_pages=skip_first,
-        max_pages=max_pages,
-    )
-
-    # chunk 設定依然從 translation 區塊讀
-    max_chars = config.get("translation", {}).get("max_chunk_tokens", 1000)
-    chunks = ingest.paragraph_chunk_with_overlap(
-        text,
-        max_paragraphs=3,       
-        overlap_paragraphs=1    
-    )
-
-    max_chunks = config.get("translation", {}).get("max_chunks", None)
-    if max_chunks is not None and max_chunks > 0:
+    ingest_cfg = utils.get_config_section(config, "ingest")
+    translation_cfg = utils.get_config_section(config, "translation")
+    project_cfg = utils.get_config_section(config, "project")
+    
+    # Load and chunking (unified entry point)
+    if ingest_cfg.get("chunk_strategy") == "page":
+        chunks = ingest.load_pdf(input_path, 
+                               ingest_cfg.get("skip_first_pages", 0),
+                               ingest_cfg.get("max_pages"))
+        mode = "Page"
+    else:
+        text = ingest.load_pdf_text(input_path, ingest_cfg.get("skip_first_pages", 0))
+        chunks = ingest.paragraph_chunk_with_overlap(
+            text,
+            ingest_cfg.get("max_paragraphs", 5),
+            ingest_cfg.get("overlap_paragraphs", 2)
+        )
+        mode = "Paragraph"
+    
+    print(f"{mode} mode: {len(chunks)} chunks loaded")
+    
+    # Limit chunks
+    max_chunks = translation_cfg.get("max_chunks")
+    if max_chunks and max_chunks > 0:
         chunks = chunks[:max_chunks]
-
+        print(f"Limited to {max_chunks} chunks")
+    
+    # Structure processing + translation
+    processor = structure.StructureProcessor(config)
     translations = []
-    for i, chunk in enumerate(tqdm(chunks, desc="Translating chunks")):
-        tgt = translate.translate_chunk(
-            chunk,
-            src_lang=src_lang,
-            tgt_lang=tgt_lang)
-        translations.append({"index": i, "src": chunk, "tgt": tgt})
-
-    output_dir = Path(config.get("project", {}).get("output_dir", "outputs"))
+    
+    # Reuse client for all translations (performance optimization)
+    client = translate.get_client(config)
+    
+    for i, chunk in enumerate(tqdm(chunks, desc="Translating")):
+        # Preprocessing
+        structured_chunk = processor.preprocess_chunk(chunk)
+        
+        # Translation (reuse client)
+        tgt = translate.translate_chunk(structured_chunk, config, src_lang, tgt_lang, client=client)
+        
+        # Post-processing (structure repair)
+        fixed_tgt = processor.postprocess_translation(chunk, tgt)
+        translations.append({"index": i, "src": chunk, "tgt": fixed_tgt})
+    
+    # Save
+    output_dir = Path(project_cfg["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
-    out_path = output_dir / "result.json"
-
-    import json
-    out_path.write_text(json.dumps(translations, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    full_text = "\n\n".join(t["tgt"] for t in translations)
-    full_path = output_dir / "result_full.txt"
-    full_path.write_text(full_text, encoding="utf-8")
-
-    print(f"Saved translation to {out_path}")
-    print(f"Saved full translated text to {full_path}")
+    
+    # JSON
+    json_path = output_dir / project_cfg.get("output_json_file", "result.json")
+    try:
+        json_path.write_text(json.dumps(translations, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"✓ JSON: {json_path}")
+    except (IOError, OSError) as e:
+        print(f"❌ Failed to save JSON: {e}")
+        raise
+    
+    # TXT (smart merge)
+    txt_path = output_dir / project_cfg.get("output_txt_file", "result.txt")
+    try:
+        full_text = processor.merge_translations(translations)
+        txt_path.write_text(full_text, encoding="utf-8")
+        print(f"✓ TXT:  {txt_path} ({len(translations)} chunks)")
+    except (IOError, OSError) as e:
+        print(f"❌ Failed to save TXT: {e}")
+        raise   

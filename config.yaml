@@ -1,44 +1,92 @@
 project:
   name: "ollama_longdoc_trans"
   output_dir: "outputs"
+  output_json_file: "result.json"      # Output JSON filename
+  output_txt_file: "result_full.txt"   # Output full text filename
+  config_path: "config.yaml"           # Default config file path
 
 ollama:
   base_url: "https://api.ollama.com"    # 之後改成實際 Cloud endpoint
   api_key_env: "OLLAMA_API_KEY"        # 從環境變數拿 key
-  translate_model: "gpt-oss:120b"          # 翻譯用模型
-  qe_model: "gpt-oss:120b"                 # 品質檢查用模型（可同一個）
-  embedding_model: "nomic-embed-text"  # RAG 用 embedding 模型
+  translate_model: "deepseek-v3.1:671b-cloud"          # 翻譯用模型
 
 ingest:
-  skip_first_pages: 12
+  input_path: "docs/Lady_Windermeres_Fan_-_Oscar_Wilde.pdf"
+  chunk_strategy: "page"  # 或 "paragraph"
+  skip_first_pages: 6
+  max_pages: 3          # page 模式下用；paragraph 模式忽略
+  paragraph:             # paragraph 模式參數
+    max_paragraphs: 5
+    overlap_paragraphs: 2
 
+#Input Setting
 translation:
+  drama_mode: true  # 開關結構處理
+  prompt_type: "drama_script"   #drama_script
+  temperature: 0.1
   src_lang: "en"
   tgt_lang: "zh-Hant"
-  max_chunks: 3
   style: "formal"                      # 語氣：formal / neutral / casual
   preserve_formatting: true            # 是否盡量保留原段落結構
-  use_glossary: true
-  glossary_path: "data/glossary.csv"   # 可先空檔，之後再補
+  progress_desc: "Translating chunks"  # Progress bar description
 
-rag:
-  enabled: false                       # MVP 先關閉，跑通流程再開
-  vector_store: "chroma"               # 之後再實作
-  top_k_context: 5
 
 quality:
-  enabled: false                       # MVP 先關閉
-  run_llm_qe: true                     # 開啟時，用 LLM 做品質估計
-  run_rules_check: true                # 開啟時，做數字/日期等規則檢查
-  min_quality_level: "B"               # 低於就標記為需人工 review
+  url: "https://api.ollama.com"
+  enable: true
+  model: "gpt-oss:120b-cloud"
+  n_runs: 1 
+  scale: "0-100"  
+  pass_threshold: 80
 
-storage:
-  backend: "json"                      # MVP 直接寫 JSON 檔即可
-  json_dir: "outputs/json"
-  # 如果未來要 SQLite，可以加：
-  # backend: "sqlite"
-  # sqlite_path: "data/results.db"
+structure:
+  page_break_marker: "--- Page {page_num} ---"
 
-logging:
-  level: "INFO"
-  log_file: "logs/pipeline.log"
+prompts:
+  drama_script:  # 劇本專用
+    system: |
+      You are an expert English-to-{tgt_lang} drama script translator.
+      Follow these EXACT rules derived from the example below. Output ONLY the translated script.
+
+      RULES (from example):
+      1. Scene descriptions: Preserve multi-line structure, translate descriptively with 【場景】【佈置】tags.
+      2. Character names: Translate meaningfully (Parker → 帕克), keep colon. Capitalized Character names cannot be skipped.
+      3. Dialogue: Translate ONLY after colon, keep original punctuation.
+      4. Stage directions: Translate every word INSIDE (), keep () exact.
+      5. Symbols/hyphens/punctuation: Keep ALL in original positions.
+      6. Line breaks/spacing: Match input exactly.
+      
+      One-shot example:
+      Input:
+      SCENE
+      Morning-room of Lord Windermere's house in Carlton House Terrace. Doors
+      C. and R. Bureau with books and papers R. Sofa with small tea-table L.
+      Window opening on to terrace L. Table R.
+      (LADY WINDERMERE is at table R., arranging roses in a blue bowl.)
+      (Enter PARKER.)
+      PARKER. Is your ladyship at home this afternoon?
+      
+      Output:
+      第一幕
+      *
+      SCENE
+      〔場景〕溫德米爾勳爵宅邸的早餐廳。〔佈置〕中央（M）與右側（R）各有一扇門。
+       左側（L）設有通往露台的大窗，窗邊擺放著沙發與茶几。
+       右側（R）擺放著堆滿書籍的書桌與圓桌。
+
+      （溫德米爾夫人坐在右側桌邊，正將玫瑰插入藍色花瓶。）
+
+      （帕克登場。）
+
+      帕克：夫人今天下午在家嗎？
+      
+    user_template: "Translate this drama script chunk from {src_lang} to {tgt_lang}, following the exact rules and example above.\n\n{chunk}"
+  
+  novel:  # 小說用（未來擴充）
+    system: "You are a literary translator. Translate accurately from {src_lang} to {tgt_lang}."
+    user_template: "Translate: {chunk}"
+    
+  job_description:  # 工作描述專用
+    system: "You are a job description translator. Translate accurately from {src_lang} to {tgt_lang}."
+    user_template: "Translate: {chunk}"
+  
